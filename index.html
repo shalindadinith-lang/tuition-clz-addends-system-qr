@@ -1,0 +1,977 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Tuition QR Attendance System</title>
+
+    <!-- Firebase SDKs (compat) -->
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-storage-compat.js"></script>
+
+    <!-- External Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #f0f2f5; --card-bg: #ffffff; --text: #1a1a2e;
+            --text-secondary: #555; --primary: #4f46e5; --primary-light: #818cf8;
+            --success: #10b981; --warning: #f59e0b; --danger: #ef4444;
+            --border: #e5e7eb; --sidebar-bg: #1e1e2d; --sidebar-text: #cbd5e1;
+            --shadow: 0 1px 3px rgba(0,0,0,0.08); --shadow-lg: 0 10px 25px rgba(0,0,0,0.1);
+            --radius: 12px; --radius-sm: 8px;
+        }
+        .dark-mode {
+            --bg: #111827; --card-bg: #1f2937; --text: #f1f5f9;
+            --text-secondary: #9ca3af; --border: #374151; --sidebar-bg: #0f172a;
+            --shadow: 0 1px 3px rgba(0,0,0,0.3); --shadow-lg: 0 10px 25px rgba(0,0,0,0.4);
+        }
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family:'Segoe UI','Noto Sans Sinhala',Tahoma,sans-serif;
+            background:var(--bg); color:var(--text); min-height:100vh; transition:background 0.3s,color 0.3s;
+        }
+        .login-container {
+            display:flex; align-items:center; justify-content:center; min-height:100vh;
+            padding:20px; background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);
+        }
+        .login-card {
+            background:var(--card-bg); border-radius:var(--radius); padding:40px 30px;
+            width:100%; max-width:420px; box-shadow:var(--shadow-lg); text-align:center;
+        }
+        .login-card .logo { font-size:3rem; margin-bottom:10px; }
+        .login-card h2 { margin-bottom:8px; font-size:1.6rem; }
+        .login-card p { color:var(--text-secondary); margin-bottom:24px; font-size:0.9rem; }
+        .login-card input,.login-card select {
+            width:100%; padding:12px 14px; margin:8px 0;
+            border:2px solid var(--border); border-radius:var(--radius-sm);
+            font-size:1rem; background:var(--bg); color:var(--text);
+        }
+        .login-card input:focus,.login-card select:focus { border-color:var(--primary); outline:none; }
+        .btn {
+            display:inline-flex; align-items:center; gap:6px; padding:11px 20px;
+            border:none; border-radius:var(--radius-sm); cursor:pointer; font-size:0.95rem;
+            font-weight:600; text-decoration:none; white-space:nowrap;
+        }
+        .btn-primary { background:var(--primary); color:#fff; width:100%; justify-content:center; margin-top:8px; }
+        .btn-primary:hover { background:#4338ca; }
+        .btn-success { background:var(--success); color:#fff; }
+        .btn-warning { background:var(--warning); color:#000; }
+        .btn-danger { background:var(--danger); color:#fff; }
+        .btn-outline { background:transparent; border:2px solid var(--primary); color:var(--primary); }
+        .btn-sm { padding:7px 14px; font-size:0.85rem; }
+        .btn-xs { padding:4px 10px; font-size:0.78rem; border-radius:6px; }
+        .app-layout { display:flex; min-height:100vh; }
+        .sidebar {
+            width:260px; background:var(--sidebar-bg); color:var(--sidebar-text);
+            padding:20px 0; position:fixed; top:0; left:0; bottom:0; z-index:100;
+            overflow-y:auto; transition:transform 0.3s;
+        }
+        .sidebar .logo-area {
+            padding:0 20px 20px; border-bottom:1px solid rgba(255,255,255,0.1);
+            text-align:center; font-size:1.3rem; font-weight:700; color:#fff;
+        }
+        .sidebar nav a {
+            display:flex; align-items:center; gap:10px; padding:12px 20px;
+            color:var(--sidebar-text); text-decoration:none; font-size:0.9rem;
+            border-left:3px solid transparent; transition:0.2s;
+        }
+        .sidebar nav a:hover,.sidebar nav a.active {
+            background:rgba(255,255,255,0.08); color:#fff; border-left-color:var(--primary-light);
+        }
+        .main-content { flex:1; margin-left:260px; padding:20px; transition:margin 0.3s; }
+        .topbar {
+            display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;
+            gap:12px; margin-bottom:24px; background:var(--card-bg); padding:14px 20px;
+            border-radius:var(--radius); box-shadow:var(--shadow);
+        }
+        .page { display:none; }
+        .page.active { display:block; }
+        .stat-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; margin-bottom:24px; }
+        .stat-card { background:var(--card-bg); padding:20px; border-radius:var(--radius); box-shadow:var(--shadow); text-align:center; }
+        .stat-card .stat-value { font-size:2.2rem; font-weight:700; color:var(--primary); }
+        .stat-card .stat-label { font-size:0.85rem; color:var(--text-secondary); margin-top:4px; }
+        .card { background:var(--card-bg); border-radius:var(--radius); box-shadow:var(--shadow); padding:20px; margin-bottom:20px; }
+        .table-wrap { overflow-x:auto; }
+        table { width:100%; border-collapse:collapse; font-size:0.9rem; }
+        table th,table td { padding:10px 12px; text-align:left; border-bottom:1px solid var(--border); white-space:nowrap; }
+        table th { background:var(--bg); font-weight:600; color:var(--text-secondary); font-size:0.8rem; text-transform:uppercase; }
+        table tbody tr:hover { background:rgba(79,70,229,0.03); }
+        .modal-overlay {
+            display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6);
+            z-index:200; align-items:center; justify-content:center; padding:20px;
+        }
+        .modal-overlay.show { display:flex; }
+        .modal {
+            background:var(--card-bg); border-radius:var(--radius); padding:24px;
+            width:100%; max-width:600px; max-height:85vh; overflow-y:auto; box-shadow:var(--shadow-lg);
+        }
+        .modal input,.modal select,.modal textarea {
+            width:100%; padding:10px 12px; margin:6px 0 12px;
+            border:2px solid var(--border); border-radius:var(--radius-sm);
+            font-size:0.95rem; background:var(--bg); color:var(--text);
+        }
+        .modal input:focus,.modal select:focus,.modal textarea:focus { border-color:var(--primary); outline:none; }
+        .modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:16px; }
+        #qr-reader { width:100%; max-width:400px; margin:0 auto; border-radius:var(--radius-sm); overflow:hidden; }
+        .toast {
+            position:fixed; bottom:24px; right:24px; background:#333; color:#fff;
+            padding:14px 20px; border-radius:var(--radius-sm); z-index:999;
+            font-weight:500; box-shadow:var(--shadow-lg); animation:slideIn 0.3s ease; max-width:400px;
+        }
+        .toast.success { background:var(--success); }
+        .toast.warning { background:var(--warning); color:#000; }
+        .toast.error { background:var(--danger); }
+        @keyframes slideIn { from{transform:translateY(20px);opacity:0;} to{transform:translateY(0);opacity:1;} }
+        .badge { display:inline-block; padding:4px 10px; border-radius:20px; font-size:0.78rem; font-weight:600; }
+        .badge-success { background:#d1fae5; color:#065f46; }
+        .badge-warning { background:#fef3c7; color:#92400e; }
+        .qr-display { text-align:center; padding:16px; background:#fff; border-radius:var(--radius-sm); display:inline-block; }
+        .qr-display canvas { display:block; margin:0 auto; }
+        img.photo-thumb { width:40px; height:40px; border-radius:50%; object-fit:cover; }
+        img.photo-lg { width:100px; height:100px; border-radius:50%; object-fit:cover; }
+        @media (max-width:768px) {
+            .sidebar { transform:translateX(-100%); }
+            .sidebar.open { transform:translateX(0); }
+            .main-content { margin-left:0; }
+            .stat-grid { grid-template-columns:repeat(2,1fr); }
+            .hamburger { display:block!important; background:none; border:none; font-size:1.5rem; cursor:pointer; color:var(--text); }
+        }
+        .hamburger { display:none; }
+        .chart-container { position:relative; max-height:320px; }
+        .flex-row { display:flex; gap:12px; flex-wrap:wrap; align-items:center; }
+        .mt-2 { margin-top:12px; } .mb-2 { margin-bottom:12px; }
+    </style>
+</head>
+<body>
+
+    <!-- LOGIN SCREEN -->
+    <div id="loginScreen" class="login-container">
+        <div class="login-card">
+            <div class="logo">🎓</div>
+            <h2>Smart Tuition QR Attendance</h2>
+            <p>පද්ධතියට ඇතුල් වන්න</p>
+            <select id="loginRole">
+                <option value="admin">Admin</option>
+                <option value="teacher">Teacher</option>
+                <option value="parent">Parent (Student)</option>
+            </select>
+            <input type="email" id="loginEmail" placeholder="Email" value="admin@tuition.com">
+            <input type="password" id="loginPassword" placeholder="Password" value="123456">
+            <button class="btn btn-primary" onclick="handleLogin()">🔐 ඇතුල් වන්න</button>
+            <p style="margin-top:12px;font-size:0.8rem;color:var(--text-secondary);">
+                Demo: admin@tuition.com / 123456<br>
+                (teacher/parent: use same)
+            </p>
+        </div>
+    </div>
+
+    <!-- MAIN APP LAYOUT -->
+    <div id="appLayout" class="app-layout" style="display:none;">
+        <aside class="sidebar" id="sidebar">
+            <div class="logo-area">🎓 Smart Tuition</div>
+            <nav id="sidebarNav"></nav>
+        </aside>
+        <div class="main-content" id="mainContent">
+            <div class="topbar">
+                <button class="hamburger" onclick="toggleSidebar()">☰</button>
+                <h3 id="pageTitle">Dashboard</h3>
+                <div class="flex-row">
+                    <button class="btn btn-sm btn-outline" onclick="toggleDarkMode()">🌓 Theme</button>
+                    <span id="currentUserDisplay" style="font-weight:600;"></span>
+                    <button class="btn btn-sm btn-danger" onclick="handleLogout()">🚪 Logout</button>
+                </div>
+            </div>
+
+            <!-- Admin / Teacher Dashboard -->
+            <div class="page active" id="page-dashboard">
+                <div class="stat-grid" id="statGrid"></div>
+                <div class="card"><h4>📊 මාසික Attendance Chart</h4><div class="chart-container"><canvas id="attendanceChart"></canvas></div></div>
+                <div class="card" id="pendingPaymentsCard"><h4>⏳ Payment Pending</h4><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Fee</th><th>Status</th></tr></thead><tbody id="pendingPaymentsTable"></tbody></table></div></div>
+            </div>
+
+            <!-- Students (Admin only) -->
+            <div class="page" id="page-students">
+                <div class="flex-row mb-2">
+                    <button class="btn btn-primary btn-sm" onclick="openStudentModal()">➕ Add Student</button>
+                    <input type="text" id="studentSearch" placeholder="🔍 Search..." oninput="loadStudents()" style="padding:8px;border:2px solid var(--border);border-radius:8px;flex:1;min-width:200px;background:var(--bg);color:var(--text);">
+                </div>
+                <div class="card"><div class="table-wrap"><table><thead><tr><th>Photo</th><th>ID</th><th>Name</th><th>Class</th><th>Phone</th><th>Fee</th><th>Actions</th></tr></thead><tbody id="studentsTable"></tbody></table></div></div>
+            </div>
+
+            <!-- QR Attendance (Admin, Teacher) -->
+            <div class="page" id="page-attendance">
+                <div class="card text-center">
+                    <h4>📸 Class QR Code</h4>
+                    <select id="attendanceClassSelect" onchange="generateClassQR()" style="padding:10px;border:2px solid var(--border);border-radius:8px;max-width:300px;background:var(--bg);color:var(--text);"><option value="">-- Class එක තෝරන්න --</option></select>
+                    <div id="classQRDisplay" class="qr-display" style="margin:0 auto;"></div>
+                    <p style="margin-top:8px;color:var(--text-secondary);">මෙම QR කේතය Student ට Scan කරන්න</p>
+                    <button class="btn btn-primary btn-sm mt-2" onclick="openQRScanner()">📷 QR Scan කරන්න (Student)</button>
+                </div>
+                <div class="card mt-2"><h4>📋 අද Attendance List</h4><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Time</th><th>Status</th></tr></thead><tbody id="todayAttendanceTable"></tbody></table></div></div>
+            </div>
+
+            <!-- Payments (Admin only) -->
+            <div class="page" id="page-payments">
+                <button class="btn btn-primary btn-sm mb-2" onclick="openPaymentModal()">➕ Add Payment</button>
+                <div class="card"><div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Student</th><th>Amount</th><th>Month</th><th>Date</th><th>Actions</th></tr></thead><tbody id="paymentsTable"></tbody></table></div></div>
+            </div>
+
+            <!-- Reports (Admin, Teacher) -->
+            <div class="page" id="page-reports">
+                <div class="flex-row mb-2">
+                    <select id="reportFilter" onchange="loadReports()" style="padding:10px;border:2px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+                        <option value="today">අද</option><option value="yesterday">ඊයේ</option><option value="this_week">මේ සතිය</option><option value="this_month">මේ මාසය</option><option value="all">සියල්ල</option>
+                    </select>
+                    <button class="btn btn-sm btn-outline" onclick="exportPDF()">📄 PDF</button>
+                    <button class="btn btn-sm btn-outline" onclick="exportExcel()">📊 Excel</button>
+                </div>
+                <div class="card"><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Date</th><th>Time</th><th>Status</th></tr></thead><tbody id="reportsTable"></tbody></table></div></div>
+            </div>
+
+            <!-- Classes (Admin only) -->
+            <div class="page" id="page-classes">
+                <button class="btn btn-primary btn-sm mb-2" onclick="openClassModal()">➕ Add Class</button>
+                <div class="card"><div class="table-wrap"><table><thead><tr><th>Class</th><th>Teacher</th><th>Fee</th><th>Schedule</th><th>Students</th><th>Actions</th></tr></thead><tbody id="classesTable"></tbody></table></div></div>
+            </div>
+
+            <!-- Notices (All roles) -->
+            <div class="page" id="page-notices">
+                <button class="btn btn-primary btn-sm mb-2" id="addNoticeBtn" onclick="openNoticeModal()">📢 Add Notice</button>
+                <div id="noticesList"></div>
+            </div>
+
+            <!-- Settings (Admin only) -->
+            <div class="page" id="page-settings">
+                <div class="card"><h4>⚙️ Settings</h4>
+                    <label>Institute Name:</label>
+                    <input type="text" id="instituteName" placeholder="Institute Name" style="width:100%;padding:10px;margin:6px 0;border:2px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+                    <button class="btn btn-primary btn-sm mt-2" onclick="saveSettings()">💾 Save</button>
+                </div>
+            </div>
+
+            <!-- Parent Dashboard (Search Student) -->
+            <div class="page" id="page-parent-dashboard">
+                <div class="card">
+                    <h4>👨‍👩‍👧 Student Profile සොයන්න</h4>
+                    <input type="text" id="parentSearchInput" placeholder="Student ID හෝ Phone අංකය ඇතුලත් කරන්න" style="width:100%;padding:10px;margin:10px 0;border:2px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);">
+                    <button class="btn btn-primary btn-sm" onclick="parentSearchStudent()">🔍 සොයන්න</button>
+                    <div id="parentSearchResult" class="mt-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODALS (same as before) -->
+    <div class="modal-overlay" id="studentModalOverlay"><div class="modal">
+        <h3 id="studentModalTitle">Add Student</h3><input type="hidden" id="studentEditId">
+        <input type="text" id="sFullName" placeholder="Full Name"><input type="file" id="sPhoto" accept="image/*">
+        <input type="text" id="sParentName" placeholder="Parent Name"><input type="text" id="sParentPhone" placeholder="Parent Phone">
+        <input type="text" id="sStudentPhone" placeholder="Student Phone"><input type="text" id="sSchool" placeholder="School">
+        <input type="text" id="sGrade" placeholder="Grade"><input type="text" id="sSubject" placeholder="Subject">
+        <input type="text" id="sTeacher" placeholder="Teacher"><select id="sClass"><option value="">Select Class</option></select>
+        <input type="number" id="sMonthlyFee" placeholder="Monthly Fee (Rs.)">
+        <div class="modal-actions"><button class="btn btn-outline btn-sm" onclick="closeStudentModal()">Cancel</button><button class="btn btn-primary btn-sm" onclick="saveStudent()">💾 Save</button></div>
+    </div></div>
+
+    <div class="modal-overlay" id="paymentModalOverlay"><div class="modal"><h3>Add Payment</h3><input type="hidden" id="paymentEditId">
+        <select id="pStudent"><option value="">Select Student</option></select><input type="number" id="pAmount" placeholder="Amount"><input type="month" id="pMonth">
+        <div class="modal-actions"><button class="btn btn-outline btn-sm" onclick="closePaymentModal()">Cancel</button><button class="btn btn-primary btn-sm" onclick="savePayment()">💾 Save</button></div>
+    </div></div>
+
+    <div class="modal-overlay" id="classModalOverlay"><div class="modal"><h3>Add Class</h3><input type="hidden" id="classEditId">
+        <input type="text" id="cClassName" placeholder="Class Name"><input type="text" id="cTeacher" placeholder="Teacher">
+        <input type="number" id="cFee" placeholder="Monthly Fee"><input type="text" id="cSchedule" placeholder="Schedule">
+        <div class="modal-actions"><button class="btn btn-outline btn-sm" onclick="closeClassModal()">Cancel</button><button class="btn btn-primary btn-sm" onclick="saveClass()">💾 Save</button></div>
+    </div></div>
+
+    <div class="modal-overlay" id="noticeModalOverlay"><div class="modal"><h3>Add Notice</h3>
+        <input type="text" id="nTitle" placeholder="Title"><textarea id="nContent" placeholder="Content" rows="4"></textarea>
+        <div class="modal-actions"><button class="btn btn-outline btn-sm" onclick="closeNoticeModal()">Cancel</button><button class="btn btn-primary btn-sm" onclick="saveNotice()">📢 Publish</button></div>
+    </div></div>
+
+    <div class="modal-overlay" id="qrScannerModalOverlay"><div class="modal text-center">
+        <h3>📷 QR Code Scan කරන්න</h3><div id="qr-reader"></div>
+        <p id="qrScanResult" style="margin-top:12px;font-weight:600;"></p>
+        <button class="btn btn-outline btn-sm mt-2" onclick="closeQRScanner()">Close</button>
+    </div></div>
+
+    <div class="modal-overlay" id="studentDetailModalOverlay"><div class="modal" id="studentDetailContent"></div></div>
+    <div id="toastContainer"></div>
+
+    <script>
+        // ==================== FIREBASE CONFIG ====================
+        // ⚠️ මෙතන ඔබගේ Firebase config details copy කරන්න
+        const firebaseConfig = {
+            apiKey: "AIzaSyAzZWxGlKpDRzLiVfoASpk20oD24U6j09M",
+            authDomain: "attends-mark-with-qr.firebaseapp.com",
+            projectId: "attends-mark-with-qr",
+            storageBucket: "attends-mark-with-qr.firebasestorage.app",
+            messagingSenderId: "22917035030",
+            appId: "1:22917035030:web:2f0dda073fd70a3cfd3137"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+        const storage = firebase.storage();
+
+        // ==================== GLOBAL STATE ====================
+        let currentUser = null;
+        let currentRole = 'admin';
+        let darkMode = false;
+        let attendanceChartInstance = null;
+        let html5QrScanner = null;
+
+        // ==================== AUTH ====================
+        function handleLogin() {
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value.trim();
+            const role = document.getElementById('loginRole').value;
+            if (!email || !password) return showToast('Email සහ Password ඇතුලත් කරන්න', 'warning');
+            auth.signInWithEmailAndPassword(email, password)
+                .then(cred => {
+                    currentUser = cred.user;
+                    currentRole = role;
+                    document.getElementById('loginScreen').style.display = 'none';
+                    document.getElementById('appLayout').style.display = 'flex';
+                    document.getElementById('currentUserDisplay').textContent = `${role.toUpperCase()}: ${currentUser.email}`;
+                    setupSidebar();
+                    navigateTo('dashboard');
+                    loadAllData();
+                })
+                .catch(err => showToast('Login Failed: ' + err.message, 'error'));
+        }
+
+        function handleLogout() {
+            auth.signOut().then(() => {
+                currentUser = null;
+                document.getElementById('loginScreen').style.display = 'flex';
+                document.getElementById('appLayout').style.display = 'none';
+            });
+        }
+
+        // ==================== SIDEBAR & ROLE-BASED PAGES ====================
+        function setupSidebar() {
+            const nav = document.getElementById('sidebarNav');
+            const allLinks = {
+                dashboard: { icon:'📊', label:'Dashboard', roles:['admin','teacher'] },
+                students: { icon:'👨‍🎓', label:'Students', roles:['admin'] },
+                attendance: { icon:'📸', label:'QR Attendance', roles:['admin','teacher'] },
+                payments: { icon:'💰', label:'Payments', roles:['admin'] },
+                reports: { icon:'📋', label:'Reports', roles:['admin','teacher'] },
+                classes: { icon:'🏫', label:'Classes', roles:['admin'] },
+                notices: { icon:'📢', label:'Notices', roles:['admin','teacher','parent'] },
+                settings: { icon:'⚙️', label:'Settings', roles:['admin'] },
+                'parent-dashboard': { icon:'👨‍👩‍👧', label:'My Children', roles:['parent'] }
+            };
+            let html = '';
+            for (let [page, info] of Object.entries(allLinks)) {
+                if (info.roles.includes(currentRole)) {
+                    html += `<a href="#" data-page="${page}" onclick="navigateTo('${page}')"><span class="icon">${info.icon}</span> ${info.label}</a>`;
+                }
+            }
+            nav.innerHTML = html;
+        }
+
+        function navigateTo(page) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            const target = document.getElementById('page-' + page);
+            if (target) target.classList.add('active');
+            document.getElementById('pageTitle').textContent = page === 'parent-dashboard' ? 'My Children' : page.charAt(0).toUpperCase() + page.slice(1);
+            document.querySelectorAll('#sidebarNav a').forEach(a => a.classList.remove('active'));
+            const link = document.querySelector(`#sidebarNav a[data-page="${page}"]`);
+            if (link) link.classList.add('active');
+            document.getElementById('sidebar').classList.remove('open');
+            // Load relevant data
+            if (page === 'dashboard') loadDashboard();
+            if (page === 'students') loadStudents();
+            if (page === 'attendance') { loadClassDropdowns(); loadTodayAttendance(); }
+            if (page === 'payments') loadPayments();
+            if (page === 'reports') loadReports();
+            if (page === 'classes') loadClasses();
+            if (page === 'notices') loadNotices();
+            if (page === 'settings') loadSettings();
+            if (page === 'parent-dashboard') { document.getElementById('parentSearchInput').value = ''; document.getElementById('parentSearchResult').innerHTML = ''; }
+        }
+
+        function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
+
+        // ==================== TOAST ====================
+        function showToast(msg, type='success') {
+            const toast = document.createElement('div');
+            toast.className = `toast ${type}`;
+            toast.textContent = msg;
+            document.getElementById('toastContainer').appendChild(toast);
+            setTimeout(() => toast.remove(), 3500);
+        }
+
+        // ==================== DARK MODE ====================
+        function toggleDarkMode() {
+            darkMode = !darkMode;
+            document.body.classList.toggle('dark-mode', darkMode);
+            localStorage.setItem('darkMode', darkMode ? '1' : '0');
+        }
+        if (localStorage.getItem('darkMode') === '1') { darkMode = true; document.body.classList.add('dark-mode'); }
+
+        // ==================== DATA LOADERS ====================
+        function loadAllData() { loadDashboard(); loadClassDropdowns(); }
+
+        function loadClassDropdowns() {
+            db.collection('classes').get().then(snap => {
+                const selects = ['sClass', 'attendanceClassSelect', 'pStudent'];
+                const classData = [];
+                snap.forEach(doc => classData.push({ id: doc.id, ...doc.data() }));
+                selects.forEach(selId => {
+                    const sel = document.getElementById(selId);
+                    if (!sel) return;
+                    const currentVal = sel.value;
+                    sel.innerHTML = '<option value="">-- Select --</option>';
+                    classData.forEach(c => { sel.innerHTML += `<option value="${c.id}">${c.className || c.id}</option>`; });
+                    if (currentVal) sel.value = currentVal;
+                });
+                const pSel = document.getElementById('pStudent');
+                if (pSel && pSel.options.length <= 1) {
+                    db.collection('students').get().then(sSnap => {
+                        sSnap.forEach(doc => {
+                            const d = doc.data();
+                            pSel.innerHTML += `<option value="${doc.id}">${d.fullName} (${d.studentId || doc.id})</option>`;
+                        });
+                    });
+                }
+            });
+        }
+
+        // ==================== DASHBOARD ====================
+        async function loadDashboard() {
+            const today = new Date().toISOString().split('T')[0];
+            const thisMonth = today.substring(0, 7);
+            const [studentsSnap, attendanceSnap, paymentsSnap, classesSnap] = await Promise.all([
+                db.collection('students').get(),
+                db.collection('attendance').where('date','==',today).get(),
+                db.collection('payments').where('month','==',thisMonth).get(),
+                db.collection('classes').get()
+            ]);
+            const totalStudents = studentsSnap.size;
+            const todayAttended = attendanceSnap.size;
+            const todayAbsent = totalStudents - todayAttended;
+            let monthlyIncome = 0;
+            paymentsSnap.forEach(doc => monthlyIncome += (doc.data().amount || 0));
+            const totalClasses = classesSnap.size;
+            const paidStudentIds = new Set();
+            paymentsSnap.forEach(doc => paidStudentIds.add(doc.data().studentId));
+            const pendingStudents = [];
+            studentsSnap.forEach(doc => { if (!paidStudentIds.has(doc.id)) pendingStudents.push({ id: doc.id, ...doc.data() }); });
+
+            document.getElementById('statGrid').innerHTML = `
+                <div class="stat-card"><div class="stat-value">${todayAttended}</div><div class="stat-label">අද පැමිණි</div></div>
+                <div class="stat-card"><div class="stat-value">${totalStudents}</div><div class="stat-label">මුළු සිසුන්</div></div>
+                <div class="stat-card"><div class="stat-value">${todayAbsent}</div><div class="stat-label">අද නොපැමිණි</div></div>
+                <div class="stat-card"><div class="stat-value">Rs.${monthlyIncome.toLocaleString()}</div><div class="stat-label">මාසික ආදායම</div></div>
+                <div class="stat-card"><div class="stat-value">${totalClasses}</div><div class="stat-label">පන්ති</div></div>
+                <div class="stat-card"><div class="stat-value">${pendingStudents.length}</div><div class="stat-label">Pending Payments</div></div>
+            `;
+            document.getElementById('pendingPaymentsTable').innerHTML = pendingStudents.slice(0,10).map(s =>
+                `<tr><td>${s.fullName || 'N/A'}</td><td>${s.classId || ''}</td><td>Rs.${s.monthlyFee || 0}</td><td><span class="badge badge-warning">Pending</span></td></tr>`
+            ).join('') || '<tr><td colspan="4">No pending 🎉</td></tr>';
+            // Hide pending card for parent
+            const pendingCard = document.getElementById('pendingPaymentsCard');
+            if (pendingCard) pendingCard.style.display = currentRole === 'parent' ? 'none' : 'block';
+            await loadAttendanceChart();
+        }
+
+        async function loadAttendanceChart() {
+            const canvas = document.getElementById('attendanceChart');
+            if (!canvas) return;
+            const existingChart = Chart.getChart('attendanceChart');
+            if (existingChart) existingChart.destroy();
+            if (attendanceChartInstance) { attendanceChartInstance.destroy(); attendanceChartInstance = null; }
+            const labels = [], data = [];
+            for (let i = 6; i >= 0; i--) {
+                const d = new Date(); d.setDate(d.getDate() - i);
+                const dateStr = d.toISOString().split('T')[0]; labels.push(dateStr);
+                try { const snap = await db.collection('attendance').where('date','==',dateStr).get(); data.push(snap.size); }
+                catch(e) { data.push(0); }
+            }
+            const ctx = canvas.getContext('2d');
+            attendanceChartInstance = new Chart(ctx, {
+                type: 'bar', data: { labels, datasets: [{ label:'Attendance', data, backgroundColor:'#4f46e5', borderRadius:6 }] },
+                options: { responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{y:{beginAtZero:true,ticks:{stepSize:1}}} }
+            });
+        }
+
+        // ==================== STUDENTS (Admin) ====================
+        function openStudentModal(editId=null) {
+            document.getElementById('studentEditId').value = editId || '';
+            document.getElementById('studentModalTitle').textContent = editId ? 'Edit Student' : 'Add Student';
+            document.getElementById('studentModalOverlay').classList.add('show');
+            loadClassDropdowns();
+            if (editId) {
+                db.collection('students').doc(editId).get().then(doc => {
+                    if (doc.exists) {
+                        const d = doc.data();
+                        ['sFullName','sParentName','sParentPhone','sStudentPhone','sSchool','sGrade','sSubject','sTeacher','sClass','sMonthlyFee'].forEach(id => {
+                            document.getElementById(id).value = d[id] || '';
+                        });
+                    }
+                });
+            } else {
+                ['sFullName','sParentName','sParentPhone','sStudentPhone','sSchool','sGrade','sSubject','sTeacher','sClass','sMonthlyFee'].forEach(id => document.getElementById(id).value = '');
+                document.getElementById('sPhoto').value = '';
+            }
+        }
+        function closeStudentModal() { document.getElementById('studentModalOverlay').classList.remove('show'); }
+
+        async function saveStudent() {
+            const editId = document.getElementById('studentEditId').value;
+            const fullName = document.getElementById('sFullName').value.trim();
+            const classId = document.getElementById('sClass').value;
+            if (!fullName || !classId) return showToast('Name සහ Class අවශ්‍යයි', 'warning');
+            const studentData = {
+                fullName, parentName: document.getElementById('sParentName').value.trim(),
+                parentPhone: document.getElementById('sParentPhone').value.trim(),
+                studentPhone: document.getElementById('sStudentPhone').value.trim(),
+                school: document.getElementById('sSchool').value.trim(), grade: document.getElementById('sGrade').value.trim(),
+                subject: document.getElementById('sSubject').value.trim(), teacher: document.getElementById('sTeacher').value.trim(),
+                classId, monthlyFee: parseInt(document.getElementById('sMonthlyFee').value)||0,
+                registrationDate: new Date().toISOString().split('T')[0],
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            try {
+                let docRef;
+                if (editId) {
+                    await db.collection('students').doc(editId).update(studentData);
+                    docRef = { id: editId };
+                } else {
+                    studentData.createdAt = firebase.firestore.FieldValue.serverTimestamp();
+                    studentData.studentId = 'STU' + Date.now().toString().slice(-6);
+                    docRef = await db.collection('students').add(studentData);
+                    await db.collection('students').doc(docRef.id).update({
+                        qrData: JSON.stringify({ studentId: docRef.id, studentCode: studentData.studentId, classId })
+                    });
+                }
+                const photoFile = document.getElementById('sPhoto').files[0];
+                if (photoFile) {
+                    const ref = storage.ref(`photos/${docRef.id||editId}.jpg`);
+                    await ref.put(photoFile);
+                    const url = await ref.getDownloadURL();
+                    await db.collection('students').doc(docRef.id||editId).update({ photoURL: url });
+                }
+                showToast(editId ? 'Updated ✅' : 'Added ✅');
+                closeStudentModal();
+                loadStudents();
+            } catch(err) { showToast('Error: '+err.message, 'error'); }
+        }
+
+        function loadStudents() {
+            const search = (document.getElementById('studentSearch')?.value || '').toLowerCase();
+            db.collection('students').orderBy('createdAt','desc').get().then(snap => {
+                let rows = [];
+                snap.forEach(doc => {
+                    const d = doc.data();
+                    if (search && !(d.fullName||'').toLowerCase().includes(search) &&
+                        !(d.studentId||'').toLowerCase().includes(search) && !(d.parentPhone||'').includes(search)) return;
+                    rows.push({ id: doc.id, ...d });
+                });
+                document.getElementById('studentsTable').innerHTML = rows.map(s =>
+                    `<tr>
+                        <td><img src="${s.photoURL || 'https://via.placeholder.com/40'}" class="photo-thumb" onerror="this.src='https://via.placeholder.com/40'"></td>
+                        <td><strong>${s.studentId}</strong></td>
+                        <td>${s.fullName}</td><td>${s.classId}</td>
+                        <td>${s.studentPhone || s.parentPhone || ''}</td><td>Rs.${s.monthlyFee||0}</td>
+                        <td>
+                            <button class="btn btn-xs btn-outline" onclick="openStudentModal('${s.id}')">✏️</button>
+                            <button class="btn btn-xs btn-outline" onclick="viewStudentProfile('${s.id}')">👁️</button>
+                            <button class="btn btn-xs btn-outline" onclick="printStudentCard('${s.id}')">🪪</button>
+                            <button class="btn btn-xs btn-danger" onclick="deleteStudent('${s.id}')">🗑️</button>
+                        </td></tr>`
+                ).join('') || '<tr><td colspan="7">No students found</td></tr>';
+            });
+        }
+
+        async function deleteStudent(id) { if (!confirm('Delete?')) return; await db.collection('students').doc(id).delete(); showToast('Deleted'); loadStudents(); }
+
+        async function viewStudentProfile(id) {
+            const doc = await db.collection('students').doc(id).get();
+            if (!doc.exists) return;
+            const s = doc.data();
+            let paymentsSnap, attendanceSnap, totalSnap;
+            try { paymentsSnap = await db.collection('payments').where('studentId','==',id).orderBy('createdAt','desc').get(); }
+            catch(e) { paymentsSnap = await db.collection('payments').where('studentId','==',id).get(); }
+            try { attendanceSnap = await db.collection('attendance').where('studentId','==',id).orderBy('date','desc').limit(30).get(); }
+            catch(e) { attendanceSnap = await db.collection('attendance').where('studentId','==',id).limit(30).get(); }
+            totalSnap = attendanceSnap; // approximate
+            const totalAtt = totalSnap.size;
+            const attPct = totalAtt ? Math.round((attendanceSnap.size / totalAtt)*100) : 0;
+            let payHTML = ''; paymentsSnap.forEach(p => { const pd = p.data(); payHTML += `<tr><td>${pd.receiptNo||''}</td><td>Rs.${pd.amount}</td><td>${pd.month}</td><td>${pd.createdAt?.toDate?.()?.toLocaleDateString?.()||''}</td></tr>`; });
+            let attHTML = ''; attendanceSnap.forEach(a => { const ad = a.data(); attHTML += `<tr><td>${ad.date}</td><td>${ad.time||''}</td><td><span class="badge ${ad.paymentStatus==='paid'?'badge-success':'badge-warning'}">${ad.paymentStatus}</span></td></tr>`; });
+            document.getElementById('studentDetailContent').innerHTML = `
+                <h3>👨‍🎓 ${s.fullName}</h3>
+                <div class="text-center"><img src="${s.photoURL||''}" class="photo-lg" onerror="this.style.display='none'"></div>
+                <p><strong>ID:</strong> ${s.studentId} | <strong>Class:</strong> ${s.classId}</p>
+                <p><strong>Parent:</strong> ${s.parentName} | <strong>Phone:</strong> ${s.parentPhone}</p>
+                <p><strong>Attendance %:</strong> ${attPct}% | <strong>Fee:</strong> Rs.${s.monthlyFee}</p>
+                <div id="profileQR" class="text-center"></div>
+                <h4>💰 Payments</h4><div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Amount</th><th>Month</th><th>Date</th></tr></thead><tbody>${payHTML||'<tr><td colspan="4">None</td></tr>'}</tbody></table></div>
+                <h4>📋 Attendance</h4><div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Status</th></tr></thead><tbody>${attHTML||'<tr><td colspan="3">None</td></tr>'}</tbody></table></div>
+                <div class="modal-actions"><button class="btn btn-outline btn-sm" onclick="closeStudentDetail()">Close</button></div>
+            `;
+            document.getElementById('studentDetailModalOverlay').classList.add('show');
+            setTimeout(() => {
+                const qrDiv = document.getElementById('profileQR');
+                if (qrDiv && s.qrData) { qrDiv.innerHTML=''; new QRCode(qrDiv, {text:s.qrData, width:120, height:120}); }
+            },300);
+        }
+        function closeStudentDetail() { document.getElementById('studentDetailModalOverlay').classList.remove('show'); }
+
+        async function printStudentCard(id) {
+            const doc = await db.collection('students').doc(id).get();
+            if (!doc.exists) return;
+            const s = doc.data();
+            const w = window.open('','_blank','width=400,height=600');
+            w.document.write(`<html><head><title>Card</title><script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"><\/script><style>body{font-family:sans-serif;text-align:center;padding:20px;}.card{border:2px solid #333;border-radius:12px;padding:20px;max-width:350px;margin:0 auto;}img.photo{width:80px;height:80px;border-radius:50%;}#qrCanvas{margin:10px auto;}</style></head><body><div class="card"><h3>Smart Tuition</h3><img src="${s.photoURL||''}" class="photo" onerror="this.style.display='none'"><h4>${s.fullName}</h4><p>ID: ${s.studentId} | Class: ${s.classId}</p><p>Phone: ${s.studentPhone||s.parentPhone}</p><div id="qrCanvas"></div><p>Scan for Attendance</p></div><script>new QRCode(document.getElementById('qrCanvas'),{text:${JSON.stringify(s.qrData||'{}')},width:120,height:120});setTimeout(()=>window.print(),500);<\/script></body></html>`);
+        }
+
+        // ==================== ATTENDANCE & QR SCANNER ====================
+        function generateClassQR() {
+            const classId = document.getElementById('attendanceClassSelect').value;
+            const display = document.getElementById('classQRDisplay');
+            display.innerHTML = '';
+            if (!classId) return;
+            new QRCode(display, { text: JSON.stringify({ classId, timestamp: Date.now(), type:'class_qr' }), width:200, height:200 });
+        }
+
+        function openQRScanner() {
+            document.getElementById('qrScannerModalOverlay').classList.add('show');
+            document.getElementById('qrScanResult').textContent = '';
+            const readerEl = document.getElementById('qr-reader');
+            readerEl.innerHTML = '';
+            if (html5QrScanner) { html5QrScanner.stop().catch(()=>{}); html5QrScanner = null; }
+            html5QrScanner = new Html5Qrcode("qr-reader");
+            html5QrScanner.start(
+                { facingMode: "environment" },
+                { fps: 10, qrbox: 250 },
+                async (decodedText) => {
+                    html5QrScanner.stop().catch(()=>{});
+                    html5QrScanner = null;
+                    document.getElementById('qrScanResult').textContent = 'Processing...';
+                    await processAttendanceQR(decodedText);
+                },
+                (err) => {}
+            ).catch(err => showToast('Camera error: ' + err.message, 'error'));
+        }
+
+        function closeQRScanner() {
+            if (html5QrScanner) { html5QrScanner.stop().catch(()=>{}); html5QrScanner = null; }
+            document.getElementById('qrScannerModalOverlay').classList.remove('show');
+        }
+
+        async function processAttendanceQR(qrText) {
+            try {
+                const data = JSON.parse(qrText);
+                if (data.type === 'class_qr') {
+                    const studentId = prompt('📸 Class QR detected!\nඔබගේ Student ID ඇතුලත් කරන්න:');
+                    if (!studentId) return showToast('Cancelled', 'warning');
+                    await markAttendanceByStudentId(studentId.trim(), data.classId);
+                } else if (data.studentId) {
+                    await markAttendanceByStudentId(data.studentId, data.classId);
+                } else showToast('Invalid QR', 'error');
+            } catch(e) { showToast('Invalid format', 'error'); }
+        }
+
+        async function markAttendanceByStudentId(studentDocId, classId) {
+            const today = new Date().toISOString().split('T')[0];
+            const now = new Date().toLocaleTimeString('si-LK', { hour12: false });
+            const existing = await db.collection('attendance').where('studentId','==',studentDocId).where('date','==',today).get();
+            if (!existing.empty) {
+                document.getElementById('qrScanResult').textContent = '⚠️ දැනටමත් Mark කර ඇත!';
+                return showToast('Duplicate attendance', 'warning');
+            }
+            const studentDoc = await db.collection('students').doc(studentDocId).get();
+            if (!studentDoc.exists) return showToast('Student not found', 'error');
+            const student = studentDoc.data();
+            const thisMonth = today.substring(0,7);
+            const paymentSnap = await db.collection('payments').where('studentId','==',studentDocId).where('month','==',thisMonth).get();
+            const isPaid = !paymentSnap.empty;
+            await db.collection('attendance').add({
+                studentId: studentDocId, studentName: student.fullName,
+                classId: classId || student.classId, date: today, time: now,
+                paymentStatus: isPaid ? 'paid' : 'due',
+                timestamp: firebase.firestore.FieldValue.serverTimestamp()
+            });
+            if (isPaid) {
+                document.getElementById('qrScanResult').innerHTML = '<span style="color:#10b981;font-size:1.2rem;">✅ Attendance Marked Successfully!</span>';
+                showToast('✅ Success', 'success');
+            } else {
+                document.getElementById('qrScanResult').innerHTML = '<span style="color:#f59e0b;">⚠️ ඔබගේ මාසික ගාස්තුව ගෙවා නැත. ගුරුවරයා හමුවන්න.</span>';
+                showToast('⚠️ Fee Due', 'warning');
+            }
+            loadTodayAttendance();
+        }
+
+        function loadTodayAttendance() {
+            const today = new Date().toISOString().split('T')[0];
+            db.collection('attendance').where('date','==',today).orderBy('timestamp','desc').get().then(snap => {
+                let rows = '';
+                snap.forEach(doc => {
+                    const d = doc.data();
+                    rows += `<tr><td>${d.studentName||''}</td><td>${d.classId||''}</td><td>${d.time||''}</td><td><span class="badge ${d.paymentStatus==='paid'?'badge-success':'badge-warning'}">${d.paymentStatus}</span></td></tr>`;
+                });
+                document.getElementById('todayAttendanceTable').innerHTML = rows || '<tr><td colspan="4">No records</td></tr>';
+            });
+        }
+
+        // ==================== PAYMENTS (Admin) ====================
+        function openPaymentModal(editId=null) {
+            document.getElementById('paymentEditId').value = editId||'';
+            document.getElementById('paymentModalOverlay').classList.add('show');
+            loadClassDropdowns();
+            if (editId) {
+                db.collection('payments').doc(editId).get().then(doc => {
+                    if (doc.exists) {
+                        const d = doc.data();
+                        document.getElementById('pStudent').value = d.studentId||'';
+                        document.getElementById('pAmount').value = d.amount||'';
+                        document.getElementById('pMonth').value = d.month||'';
+                    }
+                });
+            } else {
+                document.getElementById('pAmount').value = '';
+                document.getElementById('pMonth').value = new Date().toISOString().substring(0,7);
+            }
+        }
+        function closePaymentModal() { document.getElementById('paymentModalOverlay').classList.remove('show'); }
+        async function savePayment() {
+            const editId = document.getElementById('paymentEditId').value;
+            const studentId = document.getElementById('pStudent').value;
+            const amount = parseInt(document.getElementById('pAmount').value)||0;
+            const month = document.getElementById('pMonth').value;
+            if (!studentId || !amount || !month) return showToast('සියලු fields පුරවන්න', 'warning');
+            const receiptNo = 'RCP' + Date.now().toString().slice(-8);
+            const data = { studentId, amount, month, receiptNo, createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+            try {
+                if (editId) await db.collection('payments').doc(editId).update(data);
+                else await db.collection('payments').add(data);
+                showToast('Saved ✅');
+                closePaymentModal();
+                loadPayments();
+            } catch(e) { showToast('Error: '+e.message, 'error'); }
+        }
+
+        function loadPayments() {
+            db.collection('payments').orderBy('createdAt','desc').limit(50).get()
+                .then(snap => renderPayments(snap))
+                .catch(() => db.collection('payments').limit(50).get().then(snap => renderPayments(snap)));
+        }
+        function renderPayments(snap) {
+            let rows = '';
+            snap.forEach(doc => {
+                const d = doc.data();
+                rows += `<tr><td>${d.receiptNo}</td><td>${d.studentId}</td><td>Rs.${d.amount}</td><td>${d.month}</td><td>${d.createdAt?.toDate?.()?.toLocaleDateString?.()||''}</td>
+                <td><button class="btn btn-xs btn-outline" onclick="openPaymentModal('${doc.id}')">✏️</button>
+                <button class="btn btn-xs btn-danger" onclick="deletePayment('${doc.id}')">🗑️</button>
+                <button class="btn btn-xs btn-outline" onclick="printReceipt('${doc.id}')">🖨️</button></td></tr>`;
+            });
+            document.getElementById('paymentsTable').innerHTML = rows || '<tr><td colspan="6">No payments</td></tr>';
+        }
+        async function deletePayment(id) { if (!confirm('Delete?')) return; await db.collection('payments').doc(id).delete(); showToast('Deleted'); loadPayments(); }
+        async function printReceipt(id) {
+            const doc = await db.collection('payments').doc(id).get();
+            if (!doc.exists) return;
+            const d = doc.data();
+            const studentDoc = await db.collection('students').doc(d.studentId).get();
+            const sName = studentDoc.exists ? studentDoc.data().fullName : 'N/A';
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF();
+            pdf.setFontSize(18); pdf.text('Receipt', 70, 20); pdf.setFontSize(12);
+            pdf.text(`Receipt: ${d.receiptNo}`, 20,40); pdf.text(`Student: ${sName}`, 20,50);
+            pdf.text(`Amount: Rs.${d.amount}`, 20,60); pdf.text(`Month: ${d.month}`, 20,70);
+            pdf.text(`Date: ${new Date().toLocaleDateString()}`, 20,80);
+            pdf.save(`receipt_${d.receiptNo}.pdf`);
+        }
+
+        // ==================== CLASSES ====================
+        function openClassModal(editId=null) {
+            document.getElementById('classEditId').value = editId||'';
+            document.getElementById('classModalOverlay').classList.add('show');
+            if (editId) {
+                db.collection('classes').doc(editId).get().then(doc => {
+                    if (doc.exists) {
+                        const d = doc.data();
+                        document.getElementById('cClassName').value = d.className||'';
+                        document.getElementById('cTeacher').value = d.teacher||'';
+                        document.getElementById('cFee').value = d.fee||'';
+                        document.getElementById('cSchedule').value = d.schedule||'';
+                    }
+                });
+            } else { ['cClassName','cTeacher','cFee','cSchedule'].forEach(id => document.getElementById(id).value = ''); }
+        }
+        function closeClassModal() { document.getElementById('classModalOverlay').classList.remove('show'); }
+        async function saveClass() {
+            const editId = document.getElementById('classEditId').value;
+            const data = {
+                className: document.getElementById('cClassName').value.trim(),
+                teacher: document.getElementById('cTeacher').value.trim(),
+                fee: parseInt(document.getElementById('cFee').value)||0,
+                schedule: document.getElementById('cSchedule').value.trim(),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            if (!data.className) return showToast('Name required', 'warning');
+            try {
+                if (editId) await db.collection('classes').doc(editId).update(data);
+                else { data.createdAt = firebase.firestore.FieldValue.serverTimestamp(); await db.collection('classes').add(data); }
+                showToast('Saved ✅');
+                closeClassModal();
+                loadClasses();
+                loadClassDropdowns();
+            } catch(e) { showToast('Error: '+e.message, 'error'); }
+        }
+
+        function loadClasses() {
+            db.collection('classes').orderBy('createdAt','desc').get().then(async snap => {
+                const docs = []; snap.forEach(doc => docs.push({ id: doc.id, ...doc.data() }));
+                const rows = await Promise.all(docs.map(async d => {
+                    const cnt = (await db.collection('students').where('classId','==',d.id).get()).size;
+                    return `<tr><td>${d.className}</td><td>${d.teacher||''}</td><td>Rs.${d.fee}</td><td>${d.schedule}</td><td>${cnt}</td>
+                    <td><button class="btn btn-xs btn-outline" onclick="openClassModal('${d.id}')">✏️</button>
+                    <button class="btn btn-xs btn-danger" onclick="deleteClass('${d.id}')">🗑️</button>
+                    <button class="btn btn-xs btn-outline" onclick="generateClassQRCode('${d.id}')">📸 QR</button></td></tr>`;
+                }));
+                document.getElementById('classesTable').innerHTML = rows.join('') || '<tr><td colspan="6">No classes</td></tr>';
+            });
+        }
+        async function deleteClass(id) { if (!confirm('Delete?')) return; await db.collection('classes').doc(id).delete(); showToast('Deleted'); loadClasses(); }
+        function generateClassQRCode(id) { document.getElementById('attendanceClassSelect').value = id; navigateTo('attendance'); setTimeout(generateClassQR,400); }
+
+        // ==================== NOTICES ====================
+        function openNoticeModal() { document.getElementById('nTitle').value=''; document.getElementById('nContent').value=''; document.getElementById('noticeModalOverlay').classList.add('show'); }
+        function closeNoticeModal() { document.getElementById('noticeModalOverlay').classList.remove('show'); }
+        async function saveNotice() {
+            const title = document.getElementById('nTitle').value.trim();
+            if (!title) return showToast('Title required', 'warning');
+            await db.collection('notices').add({ title, content: document.getElementById('nContent').value.trim(), createdAt: firebase.firestore.FieldValue.serverTimestamp(), createdBy: currentUser?.email||'admin' });
+            showToast('Published');
+            closeNoticeModal();
+            loadNotices();
+        }
+        function loadNotices() {
+            db.collection('notices').orderBy('createdAt','desc').limit(20).get().then(snap => {
+                let html = '';
+                snap.forEach(doc => {
+                    const d = doc.data();
+                    html += `<div class="card"><h4>📢 ${d.title}</h4><p>${d.content||''}</p><small>${d.createdAt?.toDate?.()?.toLocaleString?.()||''} by ${d.createdBy}</small><br><button class="btn btn-xs btn-danger mt-2" onclick="deleteNotice('${doc.id}')">🗑️ Delete</button></div>`;
+                });
+                document.getElementById('noticesList').innerHTML = html || '<p>No notices</p>';
+                // Hide add button for parent
+                if (document.getElementById('addNoticeBtn')) document.getElementById('addNoticeBtn').style.display = (currentRole==='parent') ? 'none' : 'inline-flex';
+            });
+        }
+        async function deleteNotice(id) { if (!confirm('Delete?')) return; await db.collection('notices').doc(id).delete(); loadNotices(); }
+
+        // ==================== REPORTS ====================
+        function loadReports() {
+            const filter = document.getElementById('reportFilter')?.value||'today';
+            let query = db.collection('attendance').orderBy('timestamp','desc').limit(100);
+            const now = new Date(); const today = now.toISOString().split('T')[0];
+            if (filter==='today') query = query.where('date','==',today);
+            else if (filter==='yesterday') { const y = new Date(now); y.setDate(y.getDate()-1); query = query.where('date','==',y.toISOString().split('T')[0]); }
+            else if (filter==='this_week') { const w = new Date(now); w.setDate(w.getDate()-7); query = query.where('date','>=',w.toISOString().split('T')[0]); }
+            else if (filter==='this_month') query = query.where('date','>=',today.substring(0,7)+'-01');
+            query.get().then(snap => {
+                let rows = '';
+                snap.forEach(doc => {
+                    const d = doc.data();
+                    rows += `<tr><td>${d.studentName||''}</td><td>${d.classId||''}</td><td>${d.date}</td><td>${d.time||''}</td><td><span class="badge ${d.paymentStatus==='paid'?'badge-success':'badge-warning'}">${d.paymentStatus}</span></td></tr>`;
+                });
+                document.getElementById('reportsTable').innerHTML = rows || '<tr><td colspan="5">None</td></tr>';
+            }).catch(() => document.getElementById('reportsTable').innerHTML = '<tr><td colspan="5">⚠️ Index required - create from link in console</td></tr>');
+        }
+
+        function exportPDF() {
+            const { jsPDF } = window.jspdf; const pdf = new jsPDF();
+            pdf.setFontSize(16); pdf.text('Attendance Report', 70,20); pdf.setFontSize(10);
+            const rows = document.querySelectorAll('#reportsTable tr'); let y=35;
+            rows.forEach(row => {
+                const cells = row.querySelectorAll('td,th'); let x=10;
+                cells.forEach(c => { pdf.text(c.textContent.substring(0,25), x, y); x+=45; });
+                y+=8; if(y>280){ pdf.addPage(); y=20; }
+            });
+            pdf.save('attendance_report.pdf');
+        }
+
+        function exportExcel() {
+            const rows = document.querySelectorAll('#reportsTable tr');
+            const data = []; rows.forEach(r => data.push(Array.from(r.querySelectorAll('td,th')).map(c=>c.textContent)));
+            const ws = XLSX.utils.aoa_to_sheet(data); const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Attendance'); XLSX.writeFile(wb, 'attendance_report.xlsx');
+        }
+
+        // ==================== PARENT DASHBOARD ====================
+        function parentSearchStudent() {
+            const query = document.getElementById('parentSearchInput').value.trim().toLowerCase();
+            if (!query) return showToast('ID හෝ Phone ඇතුලත් කරන්න', 'warning');
+            db.collection('students').get().then(snap => {
+                const results = [];
+                snap.forEach(doc => {
+                    const s = doc.data();
+                    if ((s.studentId||'').toLowerCase().includes(query) ||
+                        (s.parentPhone||'').includes(query) ||
+                        (s.studentPhone||'').includes(query)) {
+                        results.push({ id: doc.id, ...s });
+                    }
+                });
+                if (results.length === 0) {
+                    document.getElementById('parentSearchResult').innerHTML = '<p>සිසුන් හමු නොවීය</p>';
+                    return;
+                }
+                let html = '<div class="table-wrap"><table><thead><tr><th>Photo</th><th>ID</th><th>Name</th><th>Class</th><th>Actions</th></tr></thead><tbody>';
+                results.forEach(s => {
+                    html += `<tr>
+                        <td><img src="${s.photoURL||'https://via.placeholder.com/40'}" class="photo-thumb"></td>
+                        <td>${s.studentId}</td><td>${s.fullName}</td><td>${s.classId||''}</td>
+                        <td><button class="btn btn-xs btn-outline" onclick="viewStudentProfile('${s.id}')">👁️ View</button></td></tr>`;
+                });
+                html += '</tbody></table></div>';
+                document.getElementById('parentSearchResult').innerHTML = html;
+            });
+        }
+
+        // ==================== SETTINGS ====================
+        function loadSettings() { document.getElementById('instituteName').value = localStorage.getItem('instituteName')||'Smart Tuition'; }
+        function saveSettings() { localStorage.setItem('instituteName', document.getElementById('instituteName').value.trim()); showToast('Saved ✅'); }
+
+        // ==================== AUTH STATE ====================
+        auth.onAuthStateChanged(user => {
+            if (user && !currentUser) {
+                currentUser = user;
+                document.getElementById('loginScreen').style.display = 'none';
+                document.getElementById('appLayout').style.display = 'flex';
+                document.getElementById('currentUserDisplay').textContent = user.email;
+                setupSidebar();
+                navigateTo('dashboard');
+                loadAllData();
+            }
+        });
+
+        // Seed demo account
+        async function seedDemo() {
+            try { await auth.signInWithEmailAndPassword('admin@tuition.com','123456'); }
+            catch(e) { try { await auth.createUserWithEmailAndPassword('admin@tuition.com','123456'); } catch(err){} }
+        }
+        seedDemo();
+
+        // Close modals on overlay click
+        document.querySelectorAll('.modal-overlay').forEach(overlay => {
+            overlay.addEventListener('click', function(e) { if (e.target === this) this.classList.remove('show'); });
+        });
+
+        console.log('🎓 Smart Tuition QR Ready - Roles: Admin, Teacher, Parent');
+    </script>
+</body>
+</html>
